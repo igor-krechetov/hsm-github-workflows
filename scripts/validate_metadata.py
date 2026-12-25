@@ -1,4 +1,5 @@
 #!/usr/bin/python3
+import os
 import sys
 import re
 
@@ -33,6 +34,10 @@ if __name__ == "__main__":
     # results.append( validateFile(f"{REPO_DIR}/README.md", r"changelog-v(\d+\.\d+\.\d+)-", COMMIT_VERSION) )
     results.append( validateFile(f"{REPO_DIR}/CHANGELOG.md", r"## \[(\d+\.\d+\.\d+)\] - ", COMMIT_VERSION) )
     results.append( validateFile(f"{REPO_DIR}/CMakeLists.txt", r"set\(PROJECT_VERSION +\"(\d+\.\d+\.\d+)\"\)", COMMIT_VERSION) )
+
+    # Conan recipe is optional: only projects which ship a conanfile.py are checked
+    if os.path.isfile(f"{REPO_DIR}/conanfile.py"):
+        results.append( validateFile(f"{REPO_DIR}/conanfile.py", r"^\s*version\s*=\s*[\"'](\d+\.\d+\.\d+)[\"']", COMMIT_VERSION) )
 
     if False in results:
         exit(2)
