@@ -46,7 +46,7 @@ on:
         type: string
         default: '202212.00'
       install_check_script:
-        description: "Python script (path relative to the repository root) that runs `cmake --install` and verifies the installed layout. It is called as: <script> <build_dir> <build_type> <src_dir>. Empty: skip. Used by the posix and windows platforms."
+        description: "Python script (path relative to the repository root) that runs `cmake --install` and verifies the installed layout. It is called as: <script> <build_type> <src_dir> and must do its own configure/build/install, in a build directory outside of the source tree. Empty: skip. Used by the posix and windows platforms."
         required: false
         type: string
         default: ''
@@ -102,7 +102,7 @@ jobs:
         if: ${{ inputs.install_check_script != '' }}
         run: |
           python3 "${{ steps.resolve_src_dir.outputs.dir }}/${{ inputs.install_check_script }}" \
-            "${{ steps.resolve_build_dir.outputs.dir }}" "${{ inputs.build_type }}" "${{ steps.resolve_src_dir.outputs.dir }}"
+            "${{ inputs.build_type }}" "${{ steps.resolve_src_dir.outputs.dir }}"
 
       - name: Upload artifacts (Ubuntu)
         uses: actions/upload-artifact@v4
@@ -152,7 +152,7 @@ jobs:
         shell: pwsh
         run: |
           python "${{ steps.resolve_src_dir.outputs.dir }}/${{ inputs.install_check_script }}" `
-            "${{ steps.resolve_build_dir.outputs.dir }}" "${{ inputs.build_type }}" "${{ steps.resolve_src_dir.outputs.dir }}"
+            "${{ inputs.build_type }}" "${{ steps.resolve_src_dir.outputs.dir }}"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload artifacts (Windows)
