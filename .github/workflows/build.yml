@@ -172,6 +172,13 @@ jobs:
           submodules: 'recursive'
       - name: Install PlatformIO
         run: pip3 install --user platformio
+      # The examples build for several boards (see their platformio.ini),
+      # so cache the downloaded platforms and toolchains between runs
+      - name: Cache PlatformIO platforms
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ runner.os }}-${{ hashFiles('examples/09_arduino/**/platformio.ini') }}
       - name: Generate package
         run: |
           bash ./scripts/build/platformio/configure.sh "./build" Release "" "$(realpath ./)" OFF
@@ -194,10 +201,29 @@ jobs:
           pio run
 
   build_arduinoide:
-    name: "ArduinoIDE"
+    name: "ArduinoIDE (${{ matrix.board }})"
     needs: prepare_args
     if: contains(needs.prepare_args.outputs.platforms_json, 'arduinoide')
     runs-on: ubuntu-latest
+    # Boards cover different toolchains on purpose (for example, int32_t is
+    # int on ESP8266 but long on ESP32 and ARM), so type mismatches that
+    # compile on one target are caught on another.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - board: esp8266
+            core: esp8266:esp8266
+            fqbn: esp8266:esp8266:d1_mini
+            core_url: http://arduino.esp8266.com/stable/package_esp8266com_index.json
+          - board: esp32
+            core: esp32:esp32
+            fqbn: esp32:esp32:esp32
+            core_url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          - board: rp2040
+            core: arduino:mbed_rp2040
+            fqbn: arduino:mbed_rp2040:pico
+            core_url: ""
     env:
       library_dir: ./build/deploy/arduinoide
       example1_dir: ./build/deploy/arduinoide/examples/01_blink
@@ -231,17 +257,19 @@ jobs:
         uses: arduino/setup-arduino-cli@v2
       - name: Install platform files
         run: |
-          arduino-cli core update-index --additional-urls http://arduino.esp8266.com/stable/package_esp8266com_index.json
-          arduino-cli core install esp8266:esp8266 --additional-urls http://arduino.esp8266.com/stable/package_esp8266com_index.json
+          URLS=()
+          if [ -n "${{ matrix.core_url }}" ]; then URLS=(--additional-urls "${{ matrix.core_url }}"); fi
+          arduino-cli core update-index "${URLS[@]}"
+          arduino-cli core install ${{ matrix.core }} "${URLS[@]}"
       - name: Install hsmcpp library
         run: |
           arduino-cli config init
           arduino-cli config set library.enable_unsafe_install true
           arduino-cli lib install --zip-path ${{ env.hsmcpp_library }}
       - name: Compile Sketch 01
-        run: arduino-cli compile --fqbn esp8266:esp8266:d1_mini ${{ env.example1_dir }}/ --warnings more
+        run: arduino-cli compile --fqbn ${{ matrix.fqbn }} ${{ env.example1_dir }}/ --warnings more
       - name: Compile Sketch 02
-        run: arduino-cli compile --fqbn esp8266:esp8266:d1_mini ${{ env.example2_dir }}/ --warnings more
+        run: arduino-cli compile --fqbn ${{ matrix.fqbn }} ${{ env.example2_dir }}/ --warnings more
 
   build_freertos:
     name: "FreeRTOS"
