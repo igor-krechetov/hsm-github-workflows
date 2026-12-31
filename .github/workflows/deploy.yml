@@ -97,6 +97,8 @@ jobs:
 
       - name: Copy package files to target repository
         run: |
+          # Replace the whole package, so files removed or moved in hsmcpp don't stay behind
+          find "${{ env.target_dir }}" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           cp -Rv ./main/build/deploy/platformio/* "${{ env.target_dir }}/"
 
       - name: Publish PlatformIO package
@@ -172,6 +174,8 @@ jobs:
 
       - name: Copy package files to target repository
         run: |
+          # Replace the whole package, so files removed or moved in hsmcpp don't stay behind
+          find "${{ env.target_dir }}" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           cp -Rv "${{ env.library_dir }}"/* "${{ env.target_dir }}/"
 
       - name: Prepare commit message
