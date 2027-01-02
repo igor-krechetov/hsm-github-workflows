@@ -40,6 +40,27 @@ on:
         required: false
         type: string
         default: 'tests_result_*'
+      python_tests_recipe:
+        description: >
+          Optional just recipe that runs a Python test suite (e.g. hsmcpp's
+          `test_scxml2gen`). Empty (default) skips all Python steps, so callers
+          without such a recipe are unaffected. Runs after the unit tests; a
+          failure fails the job (after coverage and badges have run).
+        required: false
+        type: string
+        default: ''
+      python_tests_junit:
+        description: "Path (relative to the repo root) where the Python tests' JUnit XML is written (via PYTEST_ADDOPTS)."
+        required: false
+        type: string
+        default: 'build/python-tests-junit.xml'
+      install_plantuml:
+        description: >
+          'ON' installs the apt `plantuml` package (provides `plantuml` on PATH)
+          for Python tests that render diagrams. Any other value skips it.
+        required: false
+        type: string
+        default: 'OFF'
 
 jobs:
   unit_tests_ubuntu:
@@ -95,6 +116,36 @@ jobs:
           packages: lcov
           version: 1.0
 
+      - name: Install PlantUML
+        if: ${{ inputs.install_plantuml == 'ON' }}
+        uses: awalsh128/cache-apt-pkgs-action@v1.6.0
+        with:
+          packages: plantuml
+          version: 1.0
+
+      # Python tooling is installed AFTER the Qt step: install-qt-action@v4
+      # defaults to setup-python: true and swaps the active python3, so anything
+      # installed earlier would land in the wrong interpreter.
+      - name: Set up Python
+        if: ${{ inputs.python_tests_recipe != '' }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install just
+        if: ${{ inputs.python_tests_recipe != '' }}
+        uses: extractions/setup-just@v2
+
+      - name: Install Python test requirements
+        if: ${{ inputs.python_tests_recipe != '' }}
+        shell: bash
+        run: |
+          python3 -m pip install --upgrade pip
+          if [[ -f requirements.txt ]]; then
+            python3 -m pip install -r requirements.txt
+          fi
+          python3 -m pip install pytest
+
       # Run tests
       - name: Run unit tests
         shell: bash
@@ -110,6 +161,26 @@ jobs:
           chmod +x "$script_path"
           cd "$build_dir"
           "$script_path" "$build_dir" "${{ github.workspace }}"
+
+      # continue-on-error so coverage/badge steps still run; the failure is
+      # re-raised by "Fail if Python tests failed" at the end of the job.
+      - name: Run Python tests
+        id: python_tests
+        if: ${{ inputs.python_tests_recipe != '' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          PYTEST_ADDOPTS: --junitxml=${{ inputs.python_tests_junit }}
+        run: just ${{ inputs.python_tests_recipe }}
+
+      - name: Upload Python test results
+        if: ${{ always() && inputs.python_tests_recipe != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-tests-junit
+          path: ${{ inputs.python_tests_junit }}
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Upload test artifacts
         if: always()
@@ -151,3 +222,10 @@ jobs:
           file_glob: ${{ inputs.test_badges_path }}
           badges_subdir: badges
           artifact_name: pages-badges
+
+      - name: Fail if Python tests failed
+        if: ${{ always() && steps.python_tests.outcome == 'failure' }}
+        shell: bash
+        run: |
+          echo "Python tests failed (recipe: ${{ inputs.python_tests_recipe }})" >&2
+          exit 1
